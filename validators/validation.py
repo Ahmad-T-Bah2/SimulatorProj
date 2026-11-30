@@ -1,10 +1,63 @@
 import pandas as pd
+from loads.data_loader import load_data
 from datetime import datetime
+import logging
+
+
+def validate_data(trades):
+    results = {
+        "instrument_type": check_instrument_type(trades),
+        "trade_id": check_trade_id(trades),
+        "duplicate_rows": check_duplicate_rows(trades),
+        "price": check_price(trades),
+        "missing_parties": check_missing_buyers_sellers(trades),
+        "self_trades": check_self_trades(trades),
+        "trade_date": check_trade_date(trades),
+        "instrument_id": check_instrument_id(trades),
+        "quantity": check_quantity(trades),
+        "duplicate_trade_ids": check_duplicate_trade_ids(trades)
+    }
+
+    return results
+
+def check_instrument_type(trades):
+    valid_types = ["Equity", "ETF", "Bond"]
+
+    invalid_type = ~trades["instrument_type"].isin(valid_types)
+
+    log_issues(trades, invalid_type, "Invalid or missing instrument type ")
+
+    return invalid_type
+
+def check_trade_id(trades):
+    invalid_trade_id = ~trades["trade_id"].astype("string").str.fullmatch(
+        r"TRD-[0-9A-Fa-f]{10}", na=False
+    )
+
+    log_issues(trades, invalid_trade_id, "Invalid Trade ID")
+    misses = check_missing_values(trades, "trade_id")
+
+    return invalid_trade_id, misses
+
+def check_duplicate_trade_ids(trades):
+    trade_ids = trades["trade_id"]
+
+    duplicate_ids = (
+        trade_ids.notnull() &
+        (trade_ids != "") &
+        trade_ids.duplicated(keep=False)
+    )
+
+    log_issues(trades,duplicate_ids, "Duplicate trade ID. ID is being reused.",
+        logging.WARNING
+    )
+
+    return duplicate_ids
 
 def check_duplicate_rows(trades):
-    duplicate_rows = trades.duplicated().sum()
+    duplicate_rows = trades.duplicated()
 
-    print("Duplicate records:", duplicate_rows)
+    log_issues(trades, duplicate_rows, "Duplicate rows, Repeated information")
 
     return duplicate_rows
 
@@ -16,33 +69,31 @@ def check_price(trades):
 
     # Range Check
     range_checker = (
-        (price < 10) |
-        (price > 500)
-    ) & price.notna()
+    ((price >= 0) & (price < 10)) | (price > 500)) & price.notna()
 
-    print("Negative prices:", negative_prices.sum())
-    print("Outside range:", range_checker.sum())
+    log_issues(trades, negative_prices, "Price is negative, Invalid")
+    log_issues(trades, range_checker, "Price is out of range, Invalid")
+    missing = check_missing_values(trades, "price")
 
-    return negative_prices, range_checker
+    return negative_prices, range_checker, missing
 
 def check_missing_buyers_sellers(trades):
-    missing_buyers = trades[trades["buyer"].isnull()]
-    missing_sellers = trades[trades["seller"].isnull()]
 
-    print("Missing buyers:", len(missing_buyers))
-    print("Missing sellers:", len(missing_sellers))
+    missing_buyer = check_missing_values(trades, "buyer")
+    missing_seller = check_missing_values(trades, "seller")
 
-    return missing_buyers, missing_sellers
+
+    return missing_buyer, missing_seller
 
 
 def check_self_trades(trades):
-    self_trades = trades[
-        trades["buyer"].notnull() &
+    self_trades = (trades["buyer"].notnull() &
         trades["seller"].notnull() &
         (trades["buyer"] == trades["seller"])
-    ]
-    print("Self-trades:", len(self_trades))
+        )
 
+    log_issues(trades, self_trades, "Buyer and seller are the same")
+    
     return self_trades
 
 
@@ -85,9 +136,69 @@ def check_trade_date(trades):
         if parsed_date < start_date or parsed_date > end_date:
             out_of_range.append(index)
 
-    print("Invalid date formats:", len(invalid_dates))
-    print("Ambiguous dates:", len(ambiguous_dates))
-    print("Dates outside allowed range:", len(out_of_range))
+    log_issues(trades, trades.index.isin(invalid_dates), "Invalid date format.",
+    logging.WARNING
+    )
 
-    return invalid_dates, ambiguous_dates, out_of_range
+    log_issues( trades, trades.index.isin(ambiguous_dates),"Ambiguous date.",
+    logging.WARNING
+    )
 
+    log_issues(trades, trades.index.isin(out_of_range),"Trade date outside allowed range.")
+
+    return invalid_dates, ambiguous_dates ,out_of_range
+
+
+def check_instrument_id(trades):
+    file_path = "data/meridian_reference_data.csv"
+        
+    reference_data = load_data(file_path)
+
+    valid_ids = reference_data["instrument_id"].dropna()
+
+    invalid_ids = (
+        trades["instrument_id"].isnull() |
+        (trades["instrument_id"].astype("string").str.strip() == "") |
+        ~trades["instrument_id"].isin(valid_ids)
+    )
+
+    log_issues(trades, invalid_ids, "Instrument ID missing or not in reference")
+
+    return invalid_ids
+
+def check_quantity(trades):
+    quantity = pd.to_numeric(trades["quantity"], errors="coerce")
+
+    invalid_format = quantity.isnull() & trades["quantity"].notnull()
+
+    non_integer = quantity.notnull() & (quantity % 1 != 0)
+
+    out_of_range = quantity.notnull() & (
+        (quantity < 100) | (quantity > 50000)
+    )
+
+    missing = check_missing_values(trades, "quantity")
+    log_issues(trades, invalid_format, "Invalid quantity format")
+    log_issues(trades, non_integer, "Non-integer quantiies")
+    log_issues(trades, out_of_range, "Quantity out of range ")
+
+    return invalid_format, non_integer, out_of_range, missing
+
+def check_missing_values(trades, column):
+    missing = trades[column].isnull() | (
+        trades[column].astype("string").str.strip() == ""
+    )
+
+    log_issues(trades, missing, f"Missing or blank value in {column}.")
+    return missing
+
+    
+def log_issues(trades, issue_mask, issue, level=logging.ERROR):
+    for index in trades.index[issue_mask]:
+        logging.log(
+            level,
+            "Line: %s | Trade ID: %s | Issue: %s",
+            index + 2,
+            trades.loc[index, "trade_id"],
+            issue
+        )

@@ -1,24 +1,31 @@
+import argparse
+import logging
 from loads.data_loader import load_data
+from output.clean_data import create_clean_output
 
-from validators.validation import (
-    check_duplicate_rows,
-    check_price,
-    check_missing_buyers_sellers,
-    check_self_trades,
-    check_trade_date
-)
 
 def main():
-    trades = load_data()
-    if trades is None:
-        return
+    parser = argparse.ArgumentParser(description="Meridian trade data validator")
+    parser.add_argument(
+        "--validate",
+        action="store_true",
+        help="Validate and clean trade records"
+    )
 
-    check_trade_date(trades)
-    check_duplicate_rows(trades)
-    check_price(trades)
-    check_missing_buyers_sellers(trades)
-    check_self_trades(trades)
+    args = parser.parse_args()
 
+    if args.validate:
+        logging.basicConfig(
+            filename="validation.log",
+            filemode="w",
+            level=logging.INFO,
+            format="%(asctime)s - %(levelname)s - %(message)s"
+        )
+
+        file_path = "data/meridian_trades_small.csv"
+        trades = load_data(file_path)
+
+        create_clean_output(trades)
 
 
 if __name__ == "__main__":

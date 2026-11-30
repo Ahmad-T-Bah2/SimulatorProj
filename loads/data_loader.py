@@ -1,8 +1,6 @@
 import pandas as pd
 
-def load_data():
-    file_path = "data/meridian_trades_small.csv"
-
+def load_data(file_path):
     try:
         trades = pd.read_csv(file_path)
         print(f"Loaded {len(trades)} trade records.")
