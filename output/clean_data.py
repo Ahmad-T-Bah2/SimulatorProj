@@ -72,13 +72,8 @@ def create_clean_output(trades):
     clean_trades["trade_date"] = (
         clean_trades["trade_date"].apply(format_date)
     )
-    
+
     # Standardize dates in the remaining records
     clean_trades.to_csv("output/clean_trades.csv", index=False)
-
-
-    print(f"Original records: {len(trades)}")
-    print(f"Removed records: {invalid_rows.sum()}")
-    print(f"Clean records: {len(clean_trades)}")
 
     return clean_trades
