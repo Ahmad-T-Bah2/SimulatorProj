@@ -85,4 +85,6 @@ python -m unittest discover -s Tests
 Ahmad Bah
 
 
+PSA
 
+The date formats was found in the data documentation in the data quality issues. It says there are 4 total readable date formats so I read all of those in and convert them to one consistent one if valid. 
